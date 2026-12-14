@@ -217,13 +217,9 @@ bash
 #!/bin/bash
 # testigo.sh - consulta cada segundo y registra hora + código HTTP
 while true; do
-  codigo=$(curl -s -o /dev/null -m 1 -w "%{http_code}" http://grupo7.aula.local/api/version)
-  echo "$(date +%H:%M:%S) $codigo" >> testigo.txt
+  echo "$(date +%T) $(curl -s -o /dev/null -w '%{http_code}' http://grupo7.aula.local/api/version)"
   sleep 1
 done
-
-
-(Sustituid por el contenido real de vuestro script si difiere.)
 
 - Resultado: testigo.txt (entregado en infra/testigo.txt), una línea HH:MM:SS código por segundo.
 - *Criterio de corte:* cualquier código distinto de 200 (incluido 000, fallo de conexión).
@@ -261,15 +257,11 @@ done
 | # | Problema | Consecuencia |
 | :-: | :--- | :--- |
 | 1 | La API se para antes de extraer y no vuelve hasta acabar todos los pasos | Corte inevitable de decenas de segundos |
-| 2 | Al extraer el .tgz se pisan api/.env y web/config.js | Hay que recordar los --exclude en cada operación |
-| 3 | tar con sudo deja ficheros de root | Sin chown -R tablon:tablon la API no arranca o no lee los ficheros |
-| 4 | APP_VERSION se edita a mano en .env | La versión mostrada puede no coincidir con el artefacto |
-| 5 | Transferencia manual por scp a /tmp | Pasos repetidos y fáciles de equivocar (ruta, IP, artefacto) |
-| 6 | No hay comprobación automática (health check) | Solo sabemos que volvió el servicio mirando testigo.txt o con curl |
-| 7 | La vuelta atrás exige repetir todo el proceso | El rollback no es un solo paso |
-| 8 | Los comandos dependen de quien los escribe | El tiempo varía entre ejecuciones (63 s frente a 33 s) |
-
-(Conservad solo los que realmente os ocurrieron y añadid los que falten; mínimo cinco.)
+| 2 | tar con sudo deja ficheros de root | Sin chown -R tablon:tablon la API no arranca o no lee los ficheros |
+| 3 | APP_VERSION se edita a mano en .env | La versión mostrada puede no coincidir con el artefacto |
+| 4 | Transferencia manual por scp a /tmp | Pasos repetidos y fáciles de equivocar (ruta, IP, artefacto) |
+| 5 | No hay comprobación automática (health check) | Solo sabemos que volvió el servicio mirando testigo.txt o con curl |
+| 6 | La vuelta atrás exige repetir todo el proceso | El rollback no es un solo paso |
 
 ### 7. Propuesta razonada para reducir el corte
 
