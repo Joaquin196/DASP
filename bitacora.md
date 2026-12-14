@@ -152,13 +152,69 @@
 2. **Monitorización externa (`testigo.sh`):** Ejecutamos en `dev-grupo7` (`~/medicion/testigo.sh`) un script que consulta cada segundo `http://grupo7.aula.local/api/version` y registra la marca horaria junto al código HTTP en `testigo.txt` (`938` segundos totales monitorizados).
 3. **Ejecución de los tres ciclos de despliegue en `pro-grupo7`:** En cada operación detuvimos `tablon-api`, extrajimos el artefacto correspondiente en `/opt/tablon` excluyendo `api/.env` y `web/config.js` para conservar la configuración de producción, restauramos `chown -R tablon:tablon /opt/tablon`, actualizamos `APP_VERSION` en `.env` y arrancamos de nuevo el servicio.
 
-### Resultados de indisponibilidad medidos (`testigo.txt`)
+## Ejercicio A1.6: Actualización de versión, vuelta atrás y medición de disponibilidad
 
-| Operación | Versión desplegada | Franja horaria medida | Tiempo sin servicio (HTTP != 200) |
-| :--- | :---: | :---: | :---: |
-| **1. Primer despliegue** | `1.0.0` -> `1.1.0` | `17:16:44` – `17:17:46` | **63 segundos** |
-| **2. Vuelta atrás (rollback)** | `1.1.0` -> `1.0.0` | `17:19:15` – `17:19:29` | **15 segundos** |
-| **3. Segundo despliegue** | `1.0.0` -> `1.1.0` | `17:19:51` – `17:20:23` | **33 segundos** |
-| **Total acumulado en operaciones** | — | — | **111 segundos** |
+### 1. Preparación de la versión 1.1.0 (dev-grupo7)
+- Cambiamos la cabecera de web/index.html a <h1>Tablón de avisos del aula</h1>.
+- Subimos la versión con npm version 1.1.0 --no-git-tag-version (api/package.json).
+- Registramos el commit 2df0a9f y generamos ~/artefactos/tablon-1.1.0.tgz excluyendo api/.env.
 
+(Detalle y evidencias en infra/medicion.md.)
 
+### 2. Testigo de disponibilidad (testigo.sh)
+Script ejecutado en dev-grupo7 (~/medicion/testigo.sh) durante toda la prueba (938 s). Cada segundo consulta la API y anota la hora y el código HTTP:
+
+bash
+#!/bin/bash
+# testigo.sh - consulta cada segundo y registra hora + código HTTP
+while true; do
+  codigo=$(curl -s -o /dev/null -m 1 -w "%{http_code}" http://grupo7.aula.local/api/version)
+  echo "$(date +%H:%M:%S) $codigo" >> testigo.txt
+  sleep 1
+done
+
+(Pegad aquí el contenido REAL de vuestro script si difiere.)
+
+El fichero resultante testigo.txt se entrega en el repositorio (infra/testigo.txt). Cada línea es HH:MM:SS código; cuenta como corte toda línea con código distinto de 200 (incluido 000, que indica fallo de conexión).
+
+### 3. Los tres ciclos de despliegue (pro-grupo7)
+En cada operación: systemctl stop tablon-api → extraer el artefacto en /opt/tablon excluyendo api/.env y web/config.js → chown -R tablon:tablon /opt/tablon → actualizar APP_VERSION en .env → systemctl start tablon-api.
+
+### Resultados (resumen; tabla completa en infra/medicion.md)
+
+| Operación | Versión | Franja medida (testigo.txt) | Duración total | Segundos sin servicio |
+| :--- | :---: | :---: | :---: | :---: |
+| 1. Primer despliegue | 1.0.0 → 1.1.0 | 17:16:44 – 17:17:46 | <X> s | *63 s* |
+| 2. Vuelta atrás | 1.1.0 → 1.0.0 | 17:19:15 – 17:19:29 | <X> s | *15 s* |
+| 3. Segundo despliegue | 1.0.0 → 1.1.0 | 17:19:51 – 17:20:23 | <X> s | *33 s* |
+| *Total* | — | — | <X> s | *111 s* |
+
+Disponibilidad durante la medición: (938 − 111) / 938 ≈ *88,2 %*.
+
+### Comparación entre el primer y el segundo despliegue
+El primer despliegue de la 1.1.0 tuvo 63 s sin servicio y el segundo 33 s, es decir, 30 s menos (casi la mitad). El procedimiento y el artefacto eran idénticos, así que la diferencia no viene del sistema sino de la ejecución manual: <explicad vuestra causa real, p. ej. la primera vez íbamos consultando la guía y escribiendo comandos; la segunda ya sabíamos el orden>. La vuelta atrás (15 s) fue la más corta porque <p. ej. el artefacto 1.0.0 ya estaba en /tmp y teníamos los comandos en el historial>. Conclusión: el corte depende del tiempo humano entre stop y start, no del tiempo técnico de arrancar la API.
+
+### Problemas encontrados al desplegar a mano
+1. *Corte inherente al orden de pasos:* la API se detiene antes de extraer y no vuelve hasta terminar todos los pasos manuales.
+2. *Riesgo de sobrescribir la configuración de producción:* al extraer el .tgz se pisan api/.env y web/config.js; hubo que acordarse de --exclude en cada operación.
+3. *Permisos rotos tras extraer:* el tar con sudo deja ficheros de root; sin chown -R tablon:tablon /opt/tablon la API no arranca/lee bien.
+4. *APP_VERSION manual:* hay que editar .env a mano en cada despliegue y la versión mostrada puede no coincidir con el artefacto si se olvida.
+5. *Transferencia manual por scp a /tmp:* pasos repetidos y fáciles de equivocar (artefacto, ruta o IP incorrectos).
+6. *Sin comprobación automática:* no hay health check; sabíamos que el servicio volvía solo mirando testigo.txt o haciendo curl a mano.
+7. *Vuelta atrás poco inmediata:* requiere repetir todo el proceso con el artefacto anterior; el rollback no es un solo paso.
+8. *Dependencia de comandos escritos de memoria:* el tiempo varía según quién lo ejecute (63 s vs 33 s con el mismo procedimiento).
+
+(Conservad solo los que realmente os pasaron y añadid los que no estén; mínimo 5.)
+
+### Propuesta razonada para reducir el corte
+*Qué lo provoca:* en nuestro procedimiento la API está parada durante todo el bloque extraer → chown → editar .env → arrancar, y todo eso se hace a mano. El corte equivale al tiempo de esos pasos, no al de arrancar Node.
+
+*Propuesta: despliegue por versiones con enlace simbólico + script.*
+1. Preparar la nueva versión *sin parar nada*: extraer en /opt/tablon/releases/1.1.0, con chown y su .env ya listos (el .env y config.js compartidos viven fuera de las releases y se enlazan).
+2. Mantener /opt/tablon/current como enlace a la release activa; la unidad systemd y Nginx apuntan a current.
+3. Conmutar en un instante: ln -sfn /opt/tablon/releases/1.1.0 /opt/tablon/current && systemctl restart tablon-api. El corte se reduce al reinicio de la API (1–3 s).
+4. *Rollback* = repetir el paso 3 apuntando a la release anterior, que sigue en disco (segundos, sin scp ni extracción).
+5. Meter todo en un script desplegar.sh con comprobación final (curl /api/version debe dar la versión esperada), para eliminar el factor humano.
+6. Mejora adicional: el front estático lo sirve Nginx, así que no necesita parar la API; y con dos instancias de la API (puertos 3000 y 3001) y upstream en Nginx se podría llegar a corte cero (blue-green).
+
+*Resultado esperado:* pasar de 33–63 s a unos pocos segundos, y hacer el tiempo independiente de quién ejecute el despliegue. Se podría validar repitiendo la medición con testigo.sh.
