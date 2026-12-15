@@ -213,21 +213,20 @@ Comandos ejecutados en dev-grupo7 (192.168.205.7) para modificar el código, sub
 
 bash
 # 1. Modificar la cabecera en web/index.html
-cd ~/tablon-avisos
-sed -i 's|<h1>.*</h1>|<h1>Tablón de avisos del aula</h1>|' web/index.html
+cd tablon-avisos
+cd web
+nano index.html
+Aquí hacemos los cambios que queramos
 
 # 2. Incrementar la versión en api/package.json y registrar el commit
-cd ~/tablon-avisos/api
-npm version 1.1.0 --no-git-tag-version
-cd ~/tablon-avisos
-git commit -am "Version 1.1.0: cambio de cabecera en index.html"
+cd ~/tablon-avisos/api && npm version 1.2.0 --no-git-tag-version && cd ..
+git commit -am "Version 1.2.0: cambio de cabecera en index.html"
 
-# 3. Instalar dependencias limpias de producción y crear el artefacto .tgz (sin api/.env)
-cd ~/tablon-avisos/api && npm ci --omit=dev && cd ~/tablon-avisos
-tar czf ~/artefactos/tablon-1.1.0.tgz --exclude=api/.env api web
+# 3. Empaquetar el artefacto sin incluir el .env de desarrollo:
+tar czf ~/artefactos/tablon-1.2.0.tgz --exclude=api/.env api web
 
-# 4. Transferir el artefacto por SSH (scp) a /tmp de pro-grupo7
-scp ~/artefactos/tablon-1.1.0.tgz grupo7@192.168.205.17:/tmp/
+# 4. Enviar el paquete a pro:
+scp ~/artefactos/tablon-1.2.0.tgz grupo7@192.168.205.17:/tmp/
 
 
 ### 2. Testigo de disponibilidad (testigo.sh)
@@ -255,13 +254,13 @@ bash
 sudo systemctl stop tablon-api
 
 # 2. Extraer el artefacto en /opt/tablon sin sobrescribir api/.env ni web/config.js
-sudo tar xzf /tmp/tablon-1.1.0.tgz -C /opt/tablon --exclude=api/.env --exclude=web/config.js
+sudo tar xzf /tmp/tablon-1.2.0.tgz -C /opt/tablon --exclude=api/.env --exclude=web/config.js
 
 # 3. Restaurar el propietario recursivo a tablon:tablon
 sudo chown -R tablon:tablon /opt/tablon
 
 # 4. Actualizar APP_VERSION en /opt/tablon/api/.env
-sudo sed -i 's|^APP_VERSION=.*|APP_VERSION=1.1.0|' /opt/tablon/api/.env
+sudo sed -i 's|^APP_VERSION=.*|APP_VERSION=1.2.0|' /opt/tablon/api/.env
 
 # 5. Arrancar de nuevo el servicio y comprobar la versión desplegada
 sudo systemctl start tablon-api
@@ -269,7 +268,7 @@ sleep 1
 curl -s http://localhost/api/version
 
 
-(Para la vuelta atrás a 1.0.0 se repitió exactamente este mismo bloque usando /tmp/tablon-1.0.0.tgz y cambiando APP_VERSION=1.0.0 en .env).
+(Para la vuelta atrás a 1.0.0 se repitió exactamente este mismo bloque usando sudo tar xzf /tmp/tablon-1.1.0.tgz -C /opt/tablon --exclude=api/.env --exclude=web/config.js).
 
 ### 4. Resultados
 
